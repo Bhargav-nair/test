@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GuidedTour } from './components/GuidedTour';
 import {
@@ -12,6 +12,7 @@ import {
   IconWhatIf,
 } from './components/Icons';
 import { LandingExperience } from './components/LandingExperience';
+import { TwinCopilot } from './components/TwinCopilot';
 import { TwinScreen } from './screens/TwinScreen';
 import { useTwinStore, type ScreenId } from './store/useTwinStore';
 
@@ -64,6 +65,15 @@ export function App() {
   const startTour = useTwinStore((s) => s.startTour);
   const reopenOnboarding = useTwinStore((s) => s.reopenOnboarding);
   const tourActive = useTwinStore((s) => s.tourActive);
+  const [route, setRoute] = useState<'/' | '/app'>(
+    window.location.pathname === '/app' ? '/app' : '/',
+  );
+
+  useEffect(() => {
+    const syncRoute = () => setRoute(window.location.pathname === '/app' ? '/app' : '/');
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  }, []);
 
   useEffect(() => {
     if (!initialized) {
@@ -74,6 +84,14 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  if (route === '/') {
+    return (
+      <ErrorBoundary>
+        <LandingExperience onEnter={() => setRoute('/app')} />
+      </ErrorBoundary>
+    );
+  }
 
   return (
     <ErrorBoundary>
@@ -112,7 +130,11 @@ export function App() {
               <button
                 type="button"
                 className="icon-btn"
-                onClick={reopenOnboarding}
+                onClick={() => {
+                  window.history.pushState({}, '', '/');
+                  setRoute('/');
+                  reopenOnboarding();
+                }}
               >
                 Intro
               </button>
@@ -143,7 +165,6 @@ export function App() {
             {statusAnnouncement}
           </div>
 
-          <LandingExperience />
           <GuidedTour />
 
           {error ? (
@@ -196,6 +217,7 @@ export function App() {
             MakeHuman (CC0) via open-anatomy-3d (CC BY 4.0).
           </footer>
         </main>
+        <TwinCopilot />
       </div>
     </ErrorBoundary>
   );

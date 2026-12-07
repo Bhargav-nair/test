@@ -1,6 +1,12 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
-import { parseFreeTextWithAi } from '../ai/provider';
-import { IconUndo } from '../components/Icons';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { buildDraftFromVibeChips, type VibeCheckInSelection } from '../ai/parser';
+import {
+  explainDraftImpactWithAi,
+  parseFreeTextWithAi,
+  simulateDraftImpact,
+} from '../ai/provider';
+import { useSpeechInput } from '../ai/useSpeechInput';
+import { IconMic, IconSparkle, IconUndo } from '../components/Icons';
 import { simulateTwinTimeline } from '../engine/engine';
 import { DailyLogSchema } from '../engine/schema';
 import type { ActivityType, DailyLog, MealQualityTag, SystemId } from '../engine/types';
@@ -47,12 +53,29 @@ export function TodayScreen() {
 
   const latestLog = logs[logs.length - 1];
   const aiStatus = useTwinStore((s) => s.aiStatus);
+  const openCopilot = useTwinStore((s) => s.openCopilot);
+  const pendingDraftForToday = useTwinStore((s) => s.pendingDraftForToday);
+  const setPendingDraftForToday = useTwinStore((s) => s.setPendingDraftForToday);
   const [draft, setDraft] = useState<DailyLog>(() => buildDefaultDraft(latestLog));
   const [validationError, setValidationError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [freeText, setFreeText] = useState('');
   const [parseMessage, setParseMessage] = useState<string | null>(null);
   const [parsing, setParsing] = useState(false);
+  const [aiImpactText, setAiImpactText] = useState<string | null>(null);
+  const [explainingImpact, setExplainingImpact] = useState(false);
+
+  const speech = useSpeechInput((transcript) => {
+    setFreeText(transcript);
+  });
+
+  useEffect(() => {
+    if (pendingDraftForToday) {
+      setDraft(pendingDraftForToday);
+      setParseMessage('Loaded draft from Twin AI Copilot for your review.');
+      setPendingDraftForToday(null);
+    }
+  }, [pendingDraftForToday, setPendingDraftForToday]);
 
   const primaryMeal = draft.nutrition.meals[draft.nutrition.meals.length - 1] ?? {
     time: '19:30',
@@ -118,23 +141,53 @@ export function TodayScreen() {
 
   const handleParseFreeText = async () => {
     if (!freeText.trim()) return;
+    if (speech.listening) speech.stopListening();
     setParsing(true);
     setValidationError(null);
     setParseMessage(null);
     try {
-      const res = await parseFreeTextWithAi(freeText, draft.date, aiStatus);
+      const res = await parseFreeTextWithAi(freeText, draft.date, aiStatus, draft);
       if (res.blockedBySafety && res.safetyMessage) {
         setValidationError(res.safetyMessage);
         return;
       }
       if (res.draft) {
         setDraft(res.draft);
+        setAiImpactText(null);
         setParseMessage(
           `Parsed into draft below for your review (${res.extractedNotes.join(' · ') || 'baseline fields'}). Confirm and press "Save daily log" when ready.`,
         );
       }
     } finally {
       setParsing(false);
+    }
+  };
+
+  const applyQuickVibePreset = async (label: string, selection: VibeCheckInSelection) => {
+    const built = buildDraftFromVibeChips(selection, draft.date, draft);
+    setDraft(built.draft);
+    setValidationError(null);
+    setParseMessage(`Applied "${label}" preset (${built.summaryNotes.join(' · ')}).`);
+    setExplainingImpact(true);
+    setAiImpactText('');
+    try {
+      const impact = simulateDraftImpact(built.draft, logs, timeline);
+      const res = await explainDraftImpactWithAi(impact, aiStatus, (partial) => setAiImpactText(partial));
+      setAiImpactText(res.text);
+    } finally {
+      setExplainingImpact(false);
+    }
+  };
+
+  const handleExplainImpact = async () => {
+    setExplainingImpact(true);
+    setAiImpactText('');
+    try {
+      const impact = simulateDraftImpact(draft, logs, timeline);
+      const res = await explainDraftImpactWithAi(impact, aiStatus, (partial) => setAiImpactText(partial));
+      setAiImpactText(res.text);
+    } finally {
+      setExplainingImpact(false);
     }
   };
 
@@ -231,14 +284,29 @@ export function TodayScreen() {
             <span className="field-header">
               <span>Optional quick-note entry (parsed to draft for confirmation)</span>
               <span className="estimate-tag">
-                {aiStatus.activeAdapter === 'ollama' ? `Ollama (${aiStatus.ollamaModel})` : 'Local template parser'}
+                {aiStatus.activeAdapter === 'gemini'
+                  ? `Gemini (${aiStatus.geminiModel})`
+                  : aiStatus.activeAdapter === 'ollama'
+                    ? `Ollama (${aiStatus.ollamaModel})`
+                    : 'Template parser'}
               </span>
             </span>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`icon-btn ${speech.listening ? 'is-recording' : ''}`}
+                style={{ minWidth: '40px', padding: '0 0.65rem' }}
+                aria-label={speech.listening ? 'Stop voice dictation' : 'Dictate quick note'}
+                title={speech.supported ? 'Speak instead of typing' : 'Voice input unsupported in this browser'}
+                onClick={speech.toggleListening}
+              >
+                <IconMic size={16} />
+                <span>{speech.listening ? 'Listening...' : 'Speak'}</span>
+              </button>
               <input
                 type="text"
                 className="field-input"
-                style={{ flex: '1 1 240px' }}
+                style={{ flex: '1 1 220px' }}
                 placeholder='e.g. "slept 5.5 hrs, 3 coffees til 6pm, stressed 8/10, 4200 steps"'
                 value={freeText}
                 onChange={(e) => setFreeText(e.target.value)}
@@ -253,6 +321,68 @@ export function TodayScreen() {
               </button>
             </div>
           </label>
+          {speech.speechError ? (
+            <div style={{ fontSize: '0.8rem', color: 'var(--signal-amber-ink)' }}>
+              {speech.speechError}
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', paddingTop: '0.15rem' }}>
+            <span style={{ fontSize: '0.76rem', color: 'var(--ink-subtle)' }}>
+              Not in the mood to type?
+            </span>
+            <button
+              type="button"
+              className="vibe-chip"
+              onClick={() =>
+                void applyQuickVibePreset('Rough night + desk', {
+                  sleep: 'rough',
+                  movement: 'desk',
+                  caffeine: 'late',
+                  stress: 'high',
+                })
+              }
+            >
+              Rough night + desk
+            </button>
+            <button
+              type="button"
+              className="vibe-chip"
+              onClick={() =>
+                void applyQuickVibePreset('Solid sleep + gym', {
+                  sleep: 'great',
+                  movement: 'strength',
+                  meal: 'whole',
+                  caffeine: 'morning',
+                  stress: 'steady',
+                })
+              }
+            >
+              Solid sleep + gym
+            </button>
+            <button
+              type="button"
+              className="vibe-chip"
+              onClick={() =>
+                void applyQuickVibePreset('Calm recovery', {
+                  sleep: 'okay',
+                  movement: 'mobility',
+                  meal: 'balanced',
+                  caffeine: 'none',
+                  stress: 'calm',
+                })
+              }
+            >
+              Calm recovery
+            </button>
+            <button
+              type="button"
+              className="vibe-chip"
+              onClick={() => openCopilot({ mode: 'checkin' })}
+            >
+              <IconSparkle size={13} />
+              AI Tap Check-in
+            </button>
+          </div>
           {parseMessage ? (
             <div role="status" style={{ fontSize: '0.82rem', color: 'var(--signal-teal-ink)' }}>
               {parseMessage}
@@ -717,6 +847,42 @@ export function TodayScreen() {
                   );
                 })}
               </div>
+            </div>
+
+            <div className="detail-section-block">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>AI Impact Details</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ minHeight: '32px', padding: '0 0.65rem', fontSize: '0.78rem' }}
+                  disabled={explainingImpact}
+                  onClick={() => void handleExplainImpact()}
+                >
+                  <IconSparkle size={14} />
+                  {explainingImpact ? 'Explaining...' : 'Explain impact'}
+                </button>
+              </div>
+              {aiImpactText ? (
+                <div
+                  role="status"
+                  style={{
+                    padding: '0.6rem 0.75rem',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-paper)',
+                    border: '1px solid var(--border-hairline)',
+                    fontSize: '0.83rem',
+                    lineHeight: 1.48,
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  {aiImpactText}
+                </div>
+              ) : (
+                <p style={{ fontSize: '0.78rem', color: 'var(--ink-subtle)' }}>
+                  Tap &ldquo;Explain impact&rdquo; for a plain-language summary of how these sliders shift your twin.
+                </p>
+              )}
             </div>
           </>
         ) : null}

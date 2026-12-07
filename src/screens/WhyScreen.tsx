@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
-import { askTwin, buildTemplateWeeklyNarrative } from '../ai/provider';
+import {
+  askTwin,
+  buildTemplateWeeklyNarrative,
+  generateWeeklyNarrativeWithAi,
+} from '../ai/provider';
+import { useSpeechInput } from '../ai/useSpeechInput';
+import { IconMic, IconSparkle } from '../components/Icons';
 import type { SystemId } from '../engine/types';
 import { useTwinStore } from '../store/useTwinStore';
 
@@ -8,6 +14,7 @@ export function WhyScreen() {
   const timeline = useTwinStore((s) => s.timeline);
   const aiStatus = useTwinStore((s) => s.aiStatus);
   const setSelectedSystem = useTwinStore((s) => s.setSelectedSystem);
+  const openCopilot = useTwinStore((s) => s.openCopilot);
 
   const loggedSnapshots = useMemo(() => timeline.slice(0, logs.length), [timeline, logs.length]);
   // Default to lowest-recovery day in history to showcase multi-day trace dramatically
@@ -27,6 +34,12 @@ export function WhyScreen() {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [aiWeekly, setAiWeekly] = useState<string | null>(null);
+  const [generatingWeekly, setGeneratingWeekly] = useState(false);
+
+  const speech = useSpeechInput((transcript) => {
+    setQuestion(transcript);
+  });
 
   const safeIdx = Math.min(Math.max(0, dayIdx), Math.max(0, loggedSnapshots.length - 1));
   const snap = loggedSnapshots[safeIdx];
@@ -62,13 +75,16 @@ export function WhyScreen() {
     )
     .join(', ');
 
-  const handleAsk = async () => {
-    if (!question.trim() || !snap) return;
+  const handleAsk = async (overrideQ?: string) => {
+    const query = (overrideQ ?? question).trim();
+    if (!query || !snap) return;
+    if (speech.listening) speech.stopListening();
+    if (overrideQ) setQuestion(overrideQ);
     setAsking(true);
     setAnswer('');
     try {
       const res = await askTwin(
-        question,
+        query,
         {
           latest: snap,
           recentDays: loggedSnapshots.slice(Math.max(0, safeIdx - 6), safeIdx + 1),
@@ -79,6 +95,21 @@ export function WhyScreen() {
       setAnswer(res.text);
     } finally {
       setAsking(false);
+    }
+  };
+
+  const handleAiWeeklyNarrative = async () => {
+    setGeneratingWeekly(true);
+    setAiWeekly('');
+    try {
+      const res = await generateWeeklyNarrativeWithAi(
+        loggedSnapshots,
+        aiStatus,
+        (partial) => setAiWeekly(partial),
+      );
+      setAiWeekly(res.text);
+    } finally {
+      setGeneratingWeekly(false);
     }
   };
 
@@ -167,9 +198,21 @@ export function WhyScreen() {
             Primary drivers:{' '}
             {topThreeSummary || 'inputs stayed close to baseline with minimal net shift.'}
           </p>
-          <p style={{ fontSize: '0.84rem', color: 'var(--ink-subtle)', marginTop: '0.35rem' }}>
-            <strong>Weekly summary:</strong> {weeklyNarrative}
-          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.45rem' }}>
+            <p style={{ fontSize: '0.84rem', color: 'var(--ink-subtle)', flex: '1 1 280px' }}>
+              <strong>Weekly summary:</strong> {aiWeekly || weeklyNarrative}
+            </p>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ minHeight: '32px', padding: '0 0.65rem', fontSize: '0.78rem' }}
+              disabled={generatingWeekly}
+              onClick={() => void handleAiWeeklyNarrative()}
+            >
+              <IconSparkle size={14} />
+              {generatingWeekly ? 'Analyzing...' : 'AI Weekly Narrative'}
+            </button>
+          </div>
         </div>
 
         {/* Ask Your Twin (Engine-Grounded Q&A) */}
@@ -178,14 +221,27 @@ export function WhyScreen() {
             <span className="field-header">
               <span>Ask your twin (grounded in engine state)</span>
               <span className="estimate-tag">
-                {aiStatus.activeAdapter === 'ollama' ? `Ollama (${aiStatus.ollamaModel})` : 'Template explainer'}
+                {aiStatus.activeAdapter === 'gemini'
+                  ? `Gemini (${aiStatus.geminiModel})`
+                  : aiStatus.activeAdapter === 'ollama'
+                    ? `Ollama (${aiStatus.ollamaModel})`
+                    : 'Template explainer'}
               </span>
             </span>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`icon-btn ${speech.listening ? 'is-recording' : ''}`}
+                style={{ minWidth: '40px', padding: '0 0.6rem' }}
+                aria-label={speech.listening ? 'Stop voice question' : 'Speak question'}
+                onClick={speech.toggleListening}
+              >
+                <IconMic size={16} />
+              </button>
               <input
                 type="text"
                 className="field-input"
-                style={{ flex: '1 1 240px' }}
+                style={{ flex: '1 1 220px' }}
                 placeholder='Ask e.g. "Why did HRV drop?" or "What affects posture?"'
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
@@ -198,8 +254,29 @@ export function WhyScreen() {
               >
                 {asking ? 'Answering...' : 'Ask twin'}
               </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => openCopilot({ mode: 'chat', prompt: question.trim() || undefined })}
+              >
+                <IconSparkle size={14} />
+                Open Copilot
+              </button>
             </div>
           </label>
+          <div className="vibe-chips">
+            {['Why did HRV drop?', "What's driving sleep debt?", 'Explain Day -1 carryover'].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                className="vibe-chip"
+                disabled={asking}
+                onClick={() => void handleAsk(chip)}
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
           {answer ? (
             <div
               role="status"

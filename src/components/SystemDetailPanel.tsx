@@ -1,7 +1,7 @@
 import type { ScoreBand, SystemId, TwinDaySnapshot } from '../engine/types';
 import { useTwinStore } from '../store/useTwinStore';
 import { downloadTwinCardPng } from '../utils/twinCard';
-import { IconDownload, IconLog, IconTrace } from './Icons';
+import { IconDownload, IconLog, IconSparkle, IconTrace } from './Icons';
 
 interface SystemDetailPanelProps {
   snapshot: TwinDaySnapshot;
@@ -42,6 +42,7 @@ export function SystemDetailPanel({
   const sys = snapshot.systems[selectedSystem];
   const { external } = snapshot;
   const theme = useTwinStore((s) => s.preferences.theme);
+  const openCopilot = useTwinStore((s) => s.openCopilot);
 
   return (
     <aside className="detail-panel mobile-sheet" aria-label={`${sys.name} explanation panel`}>
@@ -174,6 +175,22 @@ export function SystemDetailPanel({
         <button type="button" className="icon-btn" onClick={onJumpToWhy}>
           <IconTrace size={15} />
           Trace causal chain
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() =>
+            openCopilot({
+              mode: 'chat',
+              prompt:
+                viewMode === 'outside'
+                  ? `Explain my external proxies (posture ${Math.round(external.postureScore)}, fullness ${Math.round(external.muscleFullness)}, freshness ${Math.round(external.freshnessProxy)}) on ${snapshot.date} in detail.`
+                  : `Explain my ${sys.name} system score (${Math.round(sys.score)}/100, ${sys.band}) on ${snapshot.date} and what helps most.`,
+            })
+          }
+        >
+          <IconSparkle size={15} />
+          Ask AI to explain
         </button>
         <button
           type="button"

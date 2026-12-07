@@ -150,3 +150,46 @@ export function IconPatterns(props: IconProps) {
     </BaseIcon>
   );
 }
+
+export function IconSparkle(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+      <path d="M19 3v3M17.5 4.5h3M5 17v3M3.5 18.5h3" />
+    </BaseIcon>
+  );
+}
+
+export function IconMic(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0M12 17v4M8.5 21h7" />
+    </BaseIcon>
+  );
+}
+
+export function IconSend(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M21 3 10 14" />
+      <path d="m21 3-6.5 18-4-7.5L3 9.5 21 3Z" />
+    </BaseIcon>
+  );
+}
+
+export function IconClose(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M18 6 6 18M6 6l12 12" />
+    </BaseIcon>
+  );
+}
+
+export function IconCheck(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m5 12 4.5 4.5L19 7" />
+    </BaseIcon>
+  );
+}

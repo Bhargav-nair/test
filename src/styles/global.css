@@ -1106,3 +1106,273 @@ input[type='range'] {
   opacity: 1;
   transform: scale(2.4);
 }
+
+
+/* ── Twin AI Copilot Drawer, Floating Launcher & Zero-Typing Vibe Chips ── */
+.copilot-fab {
+  position: fixed;
+  right: max(1.1rem, env(safe-area-inset-right));
+  bottom: max(1.1rem, env(safe-area-inset-bottom));
+  z-index: 55;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--ink);
+  color: var(--bg-surface);
+  font-weight: 600;
+  font-size: 0.86rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(10, 14, 24, 0.22);
+  transition: transform var(--dur-fast) var(--ease-ui), box-shadow var(--dur-fast) var(--ease-ui);
+}
+
+[data-theme='dark'] .copilot-fab {
+  background: var(--signal-teal);
+  color: #081214;
+  border-color: transparent;
+}
+
+.copilot-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(10, 14, 24, 0.28);
+}
+
+.copilot-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--signal-amber);
+  flex-shrink: 0;
+}
+
+.copilot-status-dot.is-online {
+  background: var(--signal-teal);
+  box-shadow: 0 0 0 2px rgba(15, 157, 143, 0.22);
+}
+
+[data-theme='dark'] .copilot-fab .copilot-status-dot.is-online {
+  background: #062823;
+  box-shadow: none;
+}
+
+.copilot-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(10, 14, 24, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.copilot-drawer {
+  width: min(460px, 100%);
+  height: 100dvh;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  box-shadow: -12px 0 40px rgba(10, 14, 24, 0.22);
+  animation: plateReveal 180ms var(--ease-ui) both;
+}
+
+@media (max-width: 640px) {
+  .copilot-drawer {
+    width: 100%;
+    border-left: none;
+  }
+}
+
+.copilot-header {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.copilot-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.75rem;
+  color: var(--signal-teal-ink);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.copilot-mode-bar {
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: var(--bg-subtle);
+}
+
+.copilot-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.copilot-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.copilot-prompts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.copilot-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.copilot-msg.is-user {
+  align-items: flex-end;
+}
+
+.copilot-msg.is-assistant {
+  align-items: flex-start;
+}
+
+.copilot-bubble {
+  max-width: 92%;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-hairline);
+}
+
+.copilot-msg.is-user .copilot-bubble {
+  background: var(--ink);
+  color: var(--bg-surface);
+  border-color: transparent;
+}
+
+[data-theme='dark'] .copilot-msg.is-user .copilot-bubble {
+  background: var(--signal-teal);
+  color: #081214;
+}
+
+.copilot-provider-tag {
+  margin-top: 0.35rem;
+  font-size: 0.7rem;
+  color: var(--ink-subtle);
+}
+
+.copilot-draft-card {
+  width: 100%;
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.copilot-draft-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.copilot-draft-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.copilot-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.copilot-composer {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.copilot-speech-note {
+  font-size: 0.76rem;
+  color: var(--signal-amber-ink);
+}
+
+.vibe-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.vibe-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-subtle);
+}
+
+.vibe-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.vibe-chip {
+  min-height: 32px;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: 0.79rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui);
+}
+
+.vibe-chip:hover {
+  background: var(--bg-elevated);
+}
+
+.vibe-chip.is-selected {
+  background: var(--signal-teal-soft);
+  border-color: var(--signal-teal);
+  color: var(--signal-teal-ink);
+  font-weight: 600;
+}
+
+.icon-btn.is-recording {
+  border-color: var(--signal-red);
+  background: var(--signal-red-soft);
+  color: var(--signal-red-ink);
+}

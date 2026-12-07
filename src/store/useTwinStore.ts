@@ -1,5 +1,16 @@
 import { create } from 'zustand';
-import { detectAiStatus, type AiStatus } from '../ai/provider';
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_OLLAMA_BASE_URL,
+  detectAiStatus,
+  getAiEngineConfig,
+  getOllamaConfig,
+  saveAiEngineConfig,
+  saveOllamaConfig,
+  type AiEngineConfig,
+  type AiStatus,
+  type OllamaConfig,
+} from '../ai/provider';
 import { fitPersonalCalibration, type CalibrationReport } from '../engine/calibration';
 import { buildSeededDemoLogs } from '../engine/demoData';
 import { simulateTwinTimeline } from '../engine/engine';
@@ -29,6 +40,12 @@ interface TwinStoreState {
   calibration: CalibrationReport;
   experiments: SelfExperiment[];
   aiStatus: AiStatus;
+  aiConfig: AiEngineConfig;
+  ollamaConfig: OllamaConfig;
+  copilotOpen: boolean;
+  copilotMode: 'chat' | 'checkin';
+  copilotQueuedPrompt: string | null;
+  pendingDraftForToday: DailyLog | null;
   tourActive: boolean;
   tourStep: number;
   preferences: UserPreferences;
@@ -49,6 +66,12 @@ interface TwinStoreState {
   setTourStep: (step: number) => void;
   closeTour: () => void;
   refreshAiStatus: () => Promise<void>;
+  setAiConfig: (patch: Partial<AiEngineConfig>) => Promise<void>;
+  setOllamaConfig: (patch: Partial<OllamaConfig>) => Promise<void>;
+  openCopilot: (opts?: { mode?: 'chat' | 'checkin'; prompt?: string }) => void;
+  closeCopilot: () => void;
+  clearCopilotQueuedPrompt: () => void;
+  setPendingDraftForToday: (draft: DailyLog | null) => void;
   setTheme: (theme: ThemeMode) => Promise<void>;
   setUnits: (units: UnitSystem) => Promise<void>;
   completeOnboarding: () => Promise<void>;
@@ -110,11 +133,23 @@ export const useTwinStore = create<TwinStoreState>((set, get) => ({
   experiments: [],
   aiStatus: {
     activeAdapter: 'none',
+    geminiAvailable: false,
+    geminiViaProxy: false,
+    geminiModel: DEFAULT_GEMINI_MODEL,
     ollamaAvailable: false,
     ollamaModel: null,
+    availableModels: [],
+    baseUrl: DEFAULT_OLLAMA_BASE_URL,
+    errorHint: null,
     webgpuSupported: typeof navigator !== 'undefined' && 'gpu' in navigator,
     checkedAt: '',
   },
+  aiConfig: getAiEngineConfig(),
+  ollamaConfig: getOllamaConfig(),
+  copilotOpen: false,
+  copilotMode: 'chat',
+  copilotQueuedPrompt: null,
+  pendingDraftForToday: null,
   tourActive: false,
   tourStep: 0,
   preferences: {
@@ -317,9 +352,40 @@ export const useTwinStore = create<TwinStoreState>((set, get) => ({
   closeTour: () => set({ tourActive: false, tourStep: 0 }),
 
   refreshAiStatus: async () => {
-    const status = await detectAiStatus();
+    const cfg = get().aiConfig;
+    const status = await detectAiStatus(cfg);
     set({ aiStatus: status });
   },
+
+  setAiConfig: async (patch) => {
+    const nextConfig = saveAiEngineConfig(patch);
+    set({
+      aiConfig: nextConfig,
+      ollamaConfig: { baseUrl: nextConfig.ollamaBaseUrl, preferredModel: nextConfig.ollamaModel },
+    });
+    const status = await detectAiStatus(nextConfig);
+    set({ aiStatus: status });
+  },
+
+  setOllamaConfig: async (patch) => {
+    const nextOllama = saveOllamaConfig(patch);
+    const nextAi = getAiEngineConfig();
+    set({ ollamaConfig: nextOllama, aiConfig: nextAi });
+    const status = await detectAiStatus(nextAi);
+    set({ aiStatus: status });
+  },
+
+  openCopilot: (opts) => {
+    set((s) => ({
+      copilotOpen: true,
+      copilotMode: opts?.mode ?? s.copilotMode,
+      copilotQueuedPrompt: opts?.prompt ?? null,
+    }));
+  },
+
+  closeCopilot: () => set({ copilotOpen: false }),
+  clearCopilotQueuedPrompt: () => set({ copilotQueuedPrompt: null }),
+  setPendingDraftForToday: (draft) => set({ pendingDraftForToday: draft }),
 
   setTheme: async (theme) => {
     const prefs = { ...get().preferences, theme };

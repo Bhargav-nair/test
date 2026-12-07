@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { explainPatternsWithAi } from '../ai/provider';
+import { IconSparkle } from '../components/Icons';
 import { evaluateExperiment, PRESET_EXPERIMENTS } from '../engine/experiments';
 import { computeHabitPatterns, type HabitPattern } from '../engine/patterns';
 import { useTwinStore } from '../store/useTwinStore';
@@ -61,10 +63,15 @@ function ScatterMiniChart({ pattern, large = false }: { pattern: HabitPattern; l
 export function PatternsScreen() {
   const logs = useTwinStore((s) => s.logs);
   const timeline = useTwinStore((s) => s.timeline);
+  const calibration = useTwinStore((s) => s.calibration);
+  const aiStatus = useTwinStore((s) => s.aiStatus);
   const experiments = useTwinStore((s) => s.experiments);
   const addExperiment = useTwinStore((s) => s.addExperiment);
   const removeExperiment = useTwinStore((s) => s.removeExperiment);
   const [selectedPreset, setSelectedPreset] = useState(PRESET_EXPERIMENTS[2]!.id);
+  const [aiAdvice, setAiAdvice] = useState<string | null>(null);
+  const [recommendedId, setRecommendedId] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
 
   const patterns = useMemo(
     () => computeHabitPatterns(logs, timeline.slice(0, logs.length)),
@@ -89,6 +96,21 @@ export function PatternsScreen() {
   const lead = patterns[0];
   const rest = patterns.slice(1);
 
+  const handleAnalyzePatterns = async () => {
+    setAnalyzing(true);
+    setAiAdvice('');
+    try {
+      const res = await explainPatternsWithAi(patterns, calibration, aiStatus, (partial) =>
+        setAiAdvice(partial),
+      );
+      setAiAdvice(res.text);
+      setRecommendedId(res.recommendedPresetId);
+      setSelectedPreset(res.recommendedPresetId);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <section className="panel-section">
@@ -101,6 +123,53 @@ export function PatternsScreen() {
             </p>
           </div>
           <span className="estimate-tag">n = {logs.length} logged days</span>
+        </div>
+
+        <div
+          style={{
+            padding: '0.75rem',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--bg-paper)',
+            border: '1px solid var(--border-hairline)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.5rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ fontWeight: 600, fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <IconSparkle size={15} />
+              AI Pattern &amp; Experiment Advisor
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ minHeight: '34px', fontSize: '0.8rem' }}
+              disabled={analyzing}
+              onClick={() => void handleAnalyzePatterns()}
+            >
+              {analyzing ? 'Analyzing...' : 'Explain patterns & suggest experiment'}
+            </button>
+          </div>
+          {aiAdvice ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', lineHeight: 1.5 }}>
+                {aiAdvice}
+              </p>
+              {recommendedId ? (
+                <div>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ minHeight: '36px', fontSize: '0.82rem' }}
+                    onClick={() => addExperiment(recommendedId)}
+                  >
+                    Start recommended experiment
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {/* Featured strongest pattern */}

@@ -1,4 +1,10 @@
 import { useState, type ChangeEvent } from 'react';
+import {
+  GEMINI_MODELS,
+  testGeminiConnection,
+  testOllamaConnection,
+  type PreferredAiProvider,
+} from '../ai/provider';
 import { IconDownload, IconUpload } from '../components/Icons';
 import { TWIN_CONFIG_LIST } from '../engine/config';
 import { parseHealthJson, parseLogsCsv } from '../engine/importers';
@@ -9,6 +15,8 @@ export function SettingsScreen() {
   const preferences = useTwinStore((s) => s.preferences);
   const calibration = useTwinStore((s) => s.calibration);
   const aiStatus = useTwinStore((s) => s.aiStatus);
+  const aiConfig = useTwinStore((s) => s.aiConfig);
+  const ollamaConfig = useTwinStore((s) => s.ollamaConfig);
   const setTheme = useTwinStore((s) => s.setTheme);
   const setUnits = useTwinStore((s) => s.setUnits);
   const loadSeededDemo = useTwinStore((s) => s.loadSeededDemo);
@@ -17,10 +25,17 @@ export function SettingsScreen() {
   const startTour = useTwinStore((s) => s.startTour);
   const reopenOnboarding = useTwinStore((s) => s.reopenOnboarding);
   const refreshAiStatus = useTwinStore((s) => s.refreshAiStatus);
+  const setAiConfig = useTwinStore((s) => s.setAiConfig);
+  const setOllamaConfig = useTwinStore((s) => s.setOllamaConfig);
 
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(aiConfig.geminiApiKey);
+  const [ollamaUrlDraft, setOllamaUrlDraft] = useState(ollamaConfig.baseUrl);
+  const [ollamaModelDraft, setOllamaModelDraft] = useState(ollamaConfig.preferredModel ?? '');
+  const [aiNotice, setAiNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testingAi, setTestingAi] = useState(false);
 
   const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -225,30 +240,181 @@ export function SettingsScreen() {
         </section>
 
         <section className="panel-section">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Optional Local Model Status</h2>
-            <button type="button" className="icon-btn" onClick={() => void refreshAiStatus()}>
-              Re-check
-            </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>AI Engine &amp; Strict Guardrails</h2>
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <button type="button" className="icon-btn" onClick={() => void refreshAiStatus()}>
+                Re-check
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ minHeight: '38px', fontSize: '0.82rem' }}
+                disabled={testingAi}
+                onClick={async () => {
+                  setTestingAi(true);
+                  const res =
+                    aiConfig.provider === 'ollama'
+                      ? await testOllamaConnection(aiStatus)
+                      : await testGeminiConnection(aiStatus);
+                  setAiNotice({ ok: res.ok, text: res.reply });
+                  setTestingAi(false);
+                }}
+              >
+                {testingAi
+                  ? 'Testing...'
+                  : aiConfig.provider === 'ollama'
+                    ? 'Test Ollama'
+                    : 'Test Gemini API'}
+              </button>
+            </div>
           </div>
           <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)' }}>
-            The pure TypeScript engine is the single source of truth; optional local models only assist with text parsing and grounded Q&amp;A.
+            Gemini API powers Twin Copilot, voice/quick-tap check-ins, and explainers.{' '}
+            <strong>Strict Topic Lock &amp; Prompt-Injection Guard</strong> blocks off-topic queries and role-override attempts before any model call.
           </p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.86rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.86rem' }}>
             <div>
               <strong>Active adapter:</strong>{' '}
-              {aiStatus.activeAdapter === 'ollama'
-                ? `Ollama (${aiStatus.ollamaModel})`
-                : 'Deterministic Templates (no model required)'}
+              {aiStatus.activeAdapter === 'gemini'
+                ? `Gemini API (${aiStatus.geminiModel})${aiStatus.geminiViaProxy ? ' · via local server proxy' : ''}`
+                : aiStatus.activeAdapter === 'ollama'
+                  ? `Local Ollama (${aiStatus.ollamaModel})`
+                  : 'Template Fallback (configure Gemini API below)'}
             </div>
-            <div>
-              <strong>Local Ollama (localhost:11434):</strong>{' '}
-              {aiStatus.ollamaAvailable ? `Connected (${aiStatus.ollamaModel})` : 'Not detected'}
-            </div>
-            <div>
-              <strong>In-browser WebGPU (WebLLM):</strong>{' '}
-              {aiStatus.webgpuSupported ? 'WebGPU available (on-demand)' : 'Not supported in this browser'}
-            </div>
+
+            <label className="field-label">
+              <span>AI Provider</span>
+              <select
+                className="field-select"
+                value={aiConfig.provider}
+                onChange={(e) => void setAiConfig({ provider: e.target.value as PreferredAiProvider })}
+              >
+                <option value="gemini">Gemini API (Cloud, via secure proxy or key)</option>
+                <option value="ollama">Local Ollama (Optional offline fallback)</option>
+              </select>
+            </label>
+
+            {aiConfig.provider === 'gemini' ? (
+              <>
+                <label className="field-label">
+                  <span>Gemini model</span>
+                  <select
+                    className="field-select"
+                    value={aiConfig.geminiModel}
+                    onChange={(e) => void setAiConfig({ geminiModel: e.target.value })}
+                  >
+                    {GEMINI_MODELS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="field-label">
+                  <span>
+                    Gemini API Key{' '}
+                    {aiStatus.geminiViaProxy ? '(Active via .env.local proxy — override optional)' : '(Stored in browser only)'}
+                  </span>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      type="password"
+                      className="field-input"
+                      value={geminiKeyDraft}
+                      onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                      placeholder={aiStatus.geminiViaProxy ? 'Proxy key configured in .env.local' : 'Paste Gemini API key...'}
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={async () => {
+                        await setAiConfig({ geminiApiKey: geminiKeyDraft });
+                        setAiNotice({
+                          ok: true,
+                          text: geminiKeyDraft.trim()
+                            ? 'Saved Gemini API key override in local browser storage.'
+                            : 'Cleared browser key override.',
+                        });
+                      }}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="field-label">
+                  <span>Local Ollama URL (localhost / 127.0.0.1 only)</span>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={ollamaUrlDraft}
+                      onChange={(e) => setOllamaUrlDraft(e.target.value)}
+                      placeholder="http://localhost:11434"
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={async () => {
+                        try {
+                          await setOllamaConfig({ baseUrl: ollamaUrlDraft });
+                          setAiNotice({ ok: true, text: 'Updated local Ollama endpoint.' });
+                        } catch (err) {
+                          setAiNotice({
+                            ok: false,
+                            text: err instanceof Error ? err.message : 'Invalid local Ollama URL.',
+                          });
+                        }
+                      }}
+                    >
+                      Apply
+                    </button>
+                  </div>
+                </label>
+
+                <label className="field-label">
+                  <span>Local Ollama model tag</span>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={ollamaModelDraft}
+                      onChange={(e) => setOllamaModelDraft(e.target.value)}
+                      placeholder="e.g. llama3.2, qwen2.5, gemma3"
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => void setOllamaConfig({ preferredModel: ollamaModelDraft || null })}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </label>
+              </>
+            )}
+
+            {aiNotice ? (
+              <div
+                role="status"
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: 'var(--radius-sm)',
+                  background: aiNotice.ok ? 'var(--signal-teal-soft)' : 'var(--signal-amber-soft)',
+                  color: aiNotice.ok ? 'var(--signal-teal-ink)' : 'var(--signal-amber-ink)',
+                  fontSize: '0.82rem',
+                }}
+              >
+                {aiNotice.text}
+              </div>
+            ) : aiStatus.errorHint ? (
+              <div style={{ fontSize: '0.8rem', color: 'var(--ink-subtle)' }}>
+                {aiStatus.errorHint}
+              </div>
+            ) : null}
           </div>
         </section>
       </div>

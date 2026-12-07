@@ -138,8 +138,11 @@ interface IndexedLandingPart {
   materials: THREE.MeshStandardMaterial[];
 }
 
-export function LandingExperience() {
-  const onboardingComplete = useTwinStore((s) => s.preferences.onboardingComplete);
+interface LandingExperienceProps {
+  onEnter?: () => void;
+}
+
+export function LandingExperience({ onEnter }: LandingExperienceProps = {}) {
   const completeOnboarding = useTwinStore((s) => s.completeOnboarding);
   const loadSeededDemo = useTwinStore((s) => s.loadSeededDemo);
   const startTour = useTwinStore((s) => s.startTour);
@@ -162,13 +165,11 @@ export function LandingExperience() {
   activeHighlightRef.current = CHAPTERS[activeChapter]?.highlight ?? 'all';
 
   useEffect(() => {
-    if (onboardingComplete) return;
     setEntering(false);
     portalActiveRef.current = false;
-  }, [onboardingComplete]);
+  }, []);
 
   useEffect(() => {
-    if (onboardingComplete) return;
     const host = canvasHostRef.current;
     if (!host) return;
 
@@ -417,9 +418,7 @@ export function LandingExperience() {
         host.removeChild(renderer.domElement);
       }
     };
-  }, [onboardingComplete, sex]);
-
-  if (onboardingComplete) return null;
+  }, [sex]);
 
   const handleScroll = () => {
     const el = scrollRootRef.current;
@@ -448,6 +447,8 @@ export function LandingExperience() {
     window.setTimeout(() => {
       void loadSeededDemo().then(() => {
         if (withTour) startTour();
+        window.history.pushState({}, '', '/app');
+        onEnter?.();
       });
     }, 520);
   };
@@ -504,7 +505,9 @@ export function LandingExperience() {
             <button
               type="button"
               className="landing-ghost-btn"
-              onClick={() => void completeOnboarding()}
+              onClick={() => {
+                void completeOnboarding().then(() => triggerCinematicEnter(false));
+              }}
             >
               Skip to twin
             </button>

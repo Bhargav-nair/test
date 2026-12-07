@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import {
+  explainCounterfactualWithAi,
+  suggestCounterfactualWithAi,
+} from '../ai/provider';
+import { IconSparkle } from '../components/Icons';
 import { recomputeCounterfactual } from '../engine/engine';
 import type { ActivityType, DailyLog, SystemId } from '../engine/types';
 import { useTwinStore } from '../store/useTwinStore';
@@ -14,6 +19,7 @@ const SYSTEM_IDS: SystemId[] = [
 
 export function WhatIfScreen() {
   const logs = useTwinStore((s) => s.logs);
+  const aiStatus = useTwinStore((s) => s.aiStatus);
 
   // Default to the deepest exam-crunch day if present, else middle day
   const defaultIdx = useMemo(() => {
@@ -40,6 +46,9 @@ export function WhatIfScreen() {
   const [activityType, setActivityType] = useState<ActivityType>('mobility');
   const [waterLiters, setWaterLiters] = useState<number>(2.6);
   const [stress, setStress] = useState<number>(4);
+  const [goalInput, setGoalInput] = useState<string>('');
+  const [aiNote, setAiNote] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState<boolean>(false);
 
   useEffect(() => {
     if (!originalDay) return;
@@ -145,6 +154,42 @@ export function WhatIfScreen() {
     const diff = s.vitals.recovery - (baseWindow[i]?.vitals.recovery ?? s.vitals.recovery);
     return Math.abs(diff) > Math.abs(best) ? diff : best;
   }, 0);
+
+  const handleSuggestGoal = async (goalText: string) => {
+    if (!goalText.trim()) return;
+    setAiBusy(true);
+    setAiNote(null);
+    try {
+      const suggestion = await suggestCounterfactualWithAi(goalText, originalDay, aiStatus);
+      setSleepHours(suggestion.sleepHours);
+      setCaffeineHour(suggestion.caffeineHour);
+      setSittingHours(suggestion.sittingHours);
+      setActiveMinutes(suggestion.activeMinutes);
+      setActivityType(suggestion.activityType);
+      setWaterLiters(suggestion.waterLiters);
+      setStress(suggestion.stress);
+      setAiNote(suggestion.explanation);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleExplainCurve = async () => {
+    setAiBusy(true);
+    setAiNote('');
+    try {
+      const res = await explainCounterfactualWithAi(
+        originalDay.date,
+        peakDeltaRecovery,
+        result.deltas,
+        aiStatus,
+        (partial) => setAiNote(partial),
+      );
+      setAiNote(res.text);
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   return (
     <div className="today-grid">
@@ -268,6 +313,75 @@ export function WhatIfScreen() {
             <span>Dashed grey: original trajectory &middot; Solid teal: altered counterfactual + uncertainty band</span>
             <span>Endpoint: {baseWindow[baseWindow.length - 1]?.date}</span>
           </div>
+        </div>
+
+        {/* AI Counterfactual Coach */}
+        <div
+          style={{
+            padding: '0.75rem',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--bg-paper)',
+            border: '1px solid var(--border-hairline)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.5rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ fontWeight: 600, fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <IconSparkle size={15} />
+              AI Counterfactual Coach
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ minHeight: '32px', padding: '0 0.65rem', fontSize: '0.78rem' }}
+              disabled={aiBusy}
+              onClick={() => void handleExplainCurve()}
+            >
+              Explain 14-day curve
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="field-input"
+              style={{ flex: '1 1 200px' }}
+              placeholder='Describe a goal e.g. "realistic desk-day fix" or "recover fast"'
+              value={goalInput}
+              onChange={(e) => setGoalInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ minHeight: '40px', fontSize: '0.82rem' }}
+              disabled={aiBusy || !goalInput.trim()}
+              onClick={() => void handleSuggestGoal(goalInput)}
+            >
+              {aiBusy ? 'Thinking...' : 'Suggest changes'}
+            </button>
+          </div>
+          <div className="vibe-chips">
+            {['Realistic low-effort fix', 'Clear sleep debt fast'].map((presetGoal) => (
+              <button
+                key={presetGoal}
+                type="button"
+                className="vibe-chip"
+                disabled={aiBusy}
+                onClick={() => {
+                  setGoalInput(presetGoal);
+                  void handleSuggestGoal(presetGoal);
+                }}
+              >
+                {presetGoal}
+              </button>
+            ))}
+          </div>
+          {aiNote ? (
+            <div role="status" style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', lineHeight: 1.48 }}>
+              {aiNote}
+            </div>
+          ) : null}
         </div>
 
         {/* Per-system 7-day downstream deltas */}
